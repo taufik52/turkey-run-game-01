@@ -20,9 +20,11 @@ export function createWorld(seed) {
   let farmerState = 'chase'; // chase | search | sprint
   let farmerStateSeconds = 0;
   let alarmPlayed = false;
-  let nextHazardAt = 260;
+  let nextHazardAt = 1000; // first hazard arrives ~2s in, not on Giblet's beak
   let spawned = [];
   let floaters = []; // {x, y, text, seconds}
+  let dust = []; // {x, y, seconds, size}
+  let dustTimer = 0;
   let groundOffset = 0;
   let elapsed = 0;
 
@@ -44,7 +46,21 @@ export function createWorld(seed) {
     if (kind === 'hay') Object.assign(base, { width: 74, height: 48, y: VIEW.groundY - 48 });
     if (kind === 'puddle') Object.assign(base, { width: 96, height: 12, y: VIEW.groundY - 12 });
     if (kind === 'pumpkin') Object.assign(base, { width: 44, height: 44, y: VIEW.groundY - 44, roll: 0 });
-    if (kind === 'knife') Object.assign(base, { width: 16, height: 64, y: -70, vy: random.range(320, 430), spin: random.range(-3, 3), angle: 0 });
+    if (kind === 'knife') {
+      Object.assign(base, { width: 16, height: 64, y: -70, vy: random.range(280, 360), spin: random.range(-3, 3), angle: 0 });
+      // Fairness: a falling knife never lands on the spot Giblet is
+      // committed to — if its landing zone would cover the turkey, nudge
+      // the drop sideways so the player can always sidestep it.
+      const fallSeconds = (VIEW.groundY - base.height - base.y) / base.vy;
+      const landX = base.x - TURKEY.runSpeed * fallSeconds;
+      const centre = turkey.x + turkey.width / 2;
+      const clearance = 130;
+      if (Math.abs(landX - centre) < clearance) {
+        const push = (clearance - Math.abs(landX - centre) + 30) * (landX >= centre ? 1 : -1);
+        base.x += push;
+      }
+      base.landX = base.x - TURKEY.runSpeed * fallSeconds;
+    }
     if (kind === 'oven') Object.assign(base, { width: 110, height: 92, y: VIEW.groundY - 92, heat: 0 });
     spawned.push(base);
   }
@@ -94,7 +110,7 @@ export function createWorld(seed) {
   }
 
   function stumble(reason) {
-    if (invincibleSeconds > 0 || turkey.hiding) return;
+    if (invincibleSeconds > 0 || turkey.hiding) return false;
     lives -= 1;
     score = Math.max(0, score + SCORE.stumble);
     stumbleSeconds = 0.9;
@@ -102,6 +118,7 @@ export function createWorld(seed) {
     gap = Math.max(FARMER.catchGap + 60, gap - 90);
     addFloater(turkey.x, turkey.y - 20, reason);
     if (farmerState !== 'sprint') { farmerState = 'sprint'; farmerStateSeconds = 0; }
+    return true;
   }
 
   function update(dt, input, events) {
@@ -132,6 +149,18 @@ export function createWorld(seed) {
     }
     turkey.runPhase += dt * (slowing ? 4 : 11);
     if (move !== 0) turkey.facing = move;
+
+    // Dust puffs at Giblet's feet while he runs on the ground.
+    if (turkey.onGround && !slowing) {
+      dustTimer += dt;
+      if (dustTimer > 0.13) {
+        dustTimer = 0;
+        dust.push({
+          x: turkey.x + random.range(-6, 26), y: VIEW.groundY - random.range(2, 10),
+          seconds: 0.5, size: random.range(4, 8),
+        });
+      }
+    }
 
     // Hide in a haystack: hold Down beside hay and Bram loses the trail.
     const nearHay = spawned.some((o) => o.kind === 'hay'
@@ -194,7 +223,35 @@ export function createWorld(seed) {
       if (o.kind === 'knife') {
         o.y += o.vy * dt;
         o.angle += o.spin * dt;
-        if (o.y > VIEW.groundY - o.height) { o.y = VIEW.groundY - o.height; o.vy = 0; }
+        if (o.vy > 0) {
+          // Where this knife will hit the ground, for the warning marker.
+          // Kept clear of Giblet every frame: he runs right after the
+          // throw, so a spawn-time nudge alone is not enough — the drop
+          // drifts sideways until its landing zone stays clear of him.
+          const clearance = 130;
+          const centre = turkey.x + turkey.width / 2;
+          o.landX = o.x - runRate * ((VIEW.groundY - o.height - o.y) / o.vy);
+          if (Math.abs(o.landX - centre) < clearance) {
+            const need = (clearance - Math.abs(o.landX - centre) + 10) * (o.landX >= centre ? 1 : -1);
+            o.x += need * 0.25;
+            o.landX = o.x - runRate * ((VIEW.groundY - o.height - o.y) / o.vy);
+          }
+        }
+        if (o.y > VIEW.groundY - o.height) {
+          o.y = VIEW.groundY - o.height;
+          const wasFalling = o.vy > 0;
+          o.vy = 0;
+          o.landX = o.x;
+          // A knife only hurts the moment it lands on Giblet: while it
+          // is still falling it cannot catch a jumping turkey mid-air.
+          if (wasFalling) {
+            const body = { x: turkey.x + 8, y: turkey.y + 6, width: turkey.width - 16, height: turkey.height - 6 };
+            if (overlaps(body, { x: o.x, y: o.y, width: o.width, height: o.height })) {
+              o.passed = true;
+              if (stumble('OUCH! KNIFE!')) events.onStumble();
+            }
+          }
+        }
       }
       if (o.kind === 'oven') o.heat += dt;
     }
@@ -202,7 +259,13 @@ export function createWorld(seed) {
 
     for (const o of spawned) {
       if (o.passed) continue;
-      const box = { x: o.x, y: o.y, width: o.width, height: o.height };
+      // A stuck knife is a thin blade: its hitbox is only the buried
+      // bottom of the blade, so clearing it with any real jump is a
+      // graze, not a stumble — while running into it on the ground, or
+      // having one land on you, still hurts.
+      const box = o.kind === 'knife'
+        ? { x: o.x + 4, y: o.y + 40, width: 8, height: o.height - 40 }
+        : { x: o.x, y: o.y, width: o.width, height: o.height };
       if (o.kind === 'corn' || o.kind === 'feather' || o.kind === 'chilli') {
         if (overlaps(turkey, box)) {
           o.passed = true;
@@ -226,20 +289,26 @@ export function createWorld(seed) {
       }
       // Solid obstacles: jumping clean over them is the safe line. The
       // hitbox is a little smaller than the drawing, so a graze is a
-      // graze, not a stumble.
+      // graze, not a stumble. A knife still in the air never collides:
+      // it only hurts the moment it lands (see above) or as a stuck
+      // obstacle once it has landed.
+      if (o.kind === 'knife' && o.vy > 0) continue;
       const body = { x: turkey.x + 8, y: turkey.y + 6, width: turkey.width - 16, height: turkey.height - 6 };
-      const feetClear = body.y + body.height < o.y + 12;
+      const feetClear = body.y + body.height < box.y + 12;
       if (!feetClear && overlaps(body, box)) {
         if (o.kind === 'hay' && turkey.hiding) continue;
         o.passed = true;
-        stumble(o.kind === 'knife' ? 'OUCH! KNIFE!' : 'STUMBLE!');
-        events.onStumble();
+        // Only sound the stumble when a life was actually lost: while
+        // invincible the same hit must not replay the sound or the floater.
+        if (stumble(o.kind === 'knife' ? 'OUCH! KNIFE!' : 'STUMBLE!')) events.onStumble();
       }
     }
     spawned = spawned.filter((o) => !(o.passed && (o.kind === 'corn' || o.kind === 'feather' || o.kind === 'chilli')));
 
     for (const f of floaters) { f.y -= 34 * dt; f.seconds -= dt; }
     floaters = floaters.filter((f) => f.seconds > 0);
+    for (const d of dust) { d.x -= scroll; d.y -= 14 * dt; d.seconds -= dt; }
+    dust = dust.filter((d) => d.seconds > 0);
 
     // --- Stage clear / caught ----------------------------------------------
     if (distance >= st.length) {
@@ -247,7 +316,10 @@ export function createWorld(seed) {
       if (stageIndex >= STAGES.length - 1) return 'escaped';
       stageIndex += 1;
       distance = 0;
-      nextHazardAt = 320;
+      // The road ahead is empty: the next hazard must arrive off the
+      // right edge, never on top of Giblet (the old value spawned one
+      // at his exact x the moment a stage changed).
+      nextHazardAt = 1100;
       spawned = [];
       gap = Math.min(560, gap + 120);
       events.onStage(stage());
@@ -260,7 +332,7 @@ export function createWorld(seed) {
   function snapshot() {
     return {
       stage: stage(), stageIndex, distance, totalDistance, score: Math.floor(score),
-      lives, gap, turkey, farmer, spawned, floaters, groundOffset,
+      lives, gap, turkey, farmer, spawned, floaters, dust, groundOffset,
       boostSeconds, stumbleSeconds, invincibleSeconds, farmerState, elapsed,
     };
   }

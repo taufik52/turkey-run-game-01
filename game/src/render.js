@@ -89,19 +89,25 @@ function drawScenery(ctx, snap) {
       ctx.fillRect(x - 20, 330, 180, 10);
       ctx.fillRect(x - 20, 380, 180, 10);
     }
+    // A small red barn far down the field: roof, door and one window,
+    // sitting on the horizon behind the fence — never a wall on the road.
     ctx.fillStyle = '#b03a2e';
     const bx = 700 - ((off * 0.25) % 1200);
-    ctx.fillRect(bx, 250, 220, 202);
+    ctx.fillRect(bx, 268, 190, 132);
     ctx.fillStyle = '#7e2a20';
     ctx.beginPath();
-    ctx.moveTo(bx - 16, 252);
-    ctx.lineTo(bx + 110, 176);
-    ctx.lineTo(bx + 236, 252);
+    ctx.moveTo(bx - 14, 270);
+    ctx.lineTo(bx + 95, 204);
+    ctx.lineTo(bx + 204, 270);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = '#fff3d6';
-    ctx.font = 'bold 26px sans-serif';
-    ctx.fillText('BARN', bx + 78, 330);
+    ctx.fillStyle = '#e8dcc0';
+    ctx.fillRect(bx + 78, 330, 34, 70);
+    ctx.fillStyle = '#5a3a1a';
+    ctx.fillRect(bx + 92, 360, 6, 40);
+    ctx.fillStyle = '#f7e9c8';
+    ctx.fillRect(bx + 30, 292, 26, 26);
+    ctx.fillRect(bx + 134, 292, 26, 26);
   } else if (theme === 'barn') {
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
     for (let x = -((off * 0.5) % 200); x < VIEW.width; x += 200) {
@@ -294,6 +300,24 @@ function drawObstacle(ctx, o, snap) {
     ctx.fillRect(-3, -26, 6, 10);
     ctx.restore();
   } else if (o.kind === 'knife') {
+    // Warning marker on the ground where a falling knife will land.
+    if (o.vy > 0 && o.landX != null) {
+      const pulse = 0.35 + 0.25 * Math.sin(snap.elapsed * 9);
+      ctx.fillStyle = `rgba(210, 60, 46, ${pulse})`;
+      ctx.beginPath();
+      ctx.ellipse(o.landX + o.width / 2, VIEW.groundY - 2, 30, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(210, 60, 46, ${Math.min(1, pulse + 0.3)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(o.landX + o.width / 2, VIEW.groundY - 2, 30, 8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(210, 60, 46, ${Math.min(1, pulse + 0.35)})`;
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', o.landX + o.width / 2, VIEW.groundY - 16);
+      ctx.textAlign = 'left';
+    }
     ctx.save();
     ctx.translate(o.x + o.width / 2, o.y + o.height / 2);
     ctx.rotate(o.angle || 0);
@@ -431,7 +455,7 @@ function drawButton(ctx, box, label, hover) {
   ctx.textAlign = 'left';
 }
 
-export function drawTitle(ctx, snap, pointer) {
+export function drawTitle(ctx, snap, pointer, best = 0) {
   drawSky(ctx, snap);
   drawGround(ctx, snap);
   drawScenery(ctx, snap);
@@ -467,11 +491,16 @@ export function drawTitle(ctx, snap, pointer) {
   ctx.font = '15px sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('or press ENTER', VIEW.width / 2, 452);
+  if (best > 0) {
+    ctx.fillStyle = '#ffd23e';
+    ctx.font = 'bold 17px sans-serif';
+    ctx.fillText(`BEST SCORE: ${best}`, VIEW.width / 2, 482);
+  }
   ctx.textAlign = 'left';
   return { playBox };
 }
 
-export function drawEnd(ctx, snap, pointer, outcome, finalScore) {
+export function drawEnd(ctx, snap, pointer, outcome, finalScore, isNewBest = false) {
   drawSky(ctx, snap);
   drawGround(ctx, snap);
   const escaped = outcome === 'escaped';
@@ -493,6 +522,11 @@ export function drawEnd(ctx, snap, pointer, outcome, finalScore) {
   ctx.fillText(`Final score: ${finalScore}`, VIEW.width / 2, 252);
   ctx.font = '17px sans-serif';
   ctx.fillText(`You ran ${Math.floor(snap.totalDistance)}m in total — all the way from the farmyard.`, VIEW.width / 2, 286);
+  if (isNewBest) {
+    ctx.fillStyle = '#ffd23e';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('★ NEW BEST SCORE! ★', VIEW.width / 2, 314);
+  }
   ctx.textAlign = 'left';
   const againBox = { x: VIEW.width / 2 - 130, y: 330, w: 260, h: 58 };
   const hover = pointer.inside
@@ -511,6 +545,12 @@ export function drawWorld(ctx, snap) {
   drawSky(ctx, snap);
   drawScenery(ctx, snap);
   drawGround(ctx, snap);
+  for (const d of snap.dust || []) {
+    ctx.fillStyle = `rgba(214, 186, 140, ${(d.seconds / 0.5) * 0.45})`;
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
   for (const o of snap.spawned) drawObstacle(ctx, o, snap);
   drawFarmer(ctx, snap.farmer, snap);
   drawTurkey(ctx, snap.turkey, snap);

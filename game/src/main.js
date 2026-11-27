@@ -21,6 +21,9 @@ let world = createWorld(seed);
 let state = 'title'; // title | playing | paused | caught | escaped
 let finalScore = 0;
 let finalDistance = 0;
+let bestScore = 0;
+let isNewBest = false;
+try { bestScore = Number(window.localStorage.getItem('giblet-best') || '0') || 0; } catch { bestScore = 0; }
 let stageBanner = '';
 let stageBannerSeconds = 0;
 let buttons = {};
@@ -41,6 +44,11 @@ function endRun(outcome) {
   const snap = world.snapshot();
   finalScore = snap.score;
   finalDistance = snap.distance;
+  isNewBest = finalScore > bestScore;
+  if (isNewBest) {
+    bestScore = finalScore;
+    try { window.localStorage.setItem('giblet-best', String(bestScore)); } catch { /* no storage, score just lives this session */ }
+  }
   audio.stopMusic();
   if (outcome === 'escaped') audio.escaped();
   else audio.caught();
@@ -74,7 +82,7 @@ function fastForward(seconds) {
     fake.right = t.onGround && !dodgeLeft;
     const near = snap.spawned.some((o) => ((o.kind === 'fence' || o.kind === 'hay' || o.kind === 'pumpkin' || o.kind === 'oven')
         || (o.kind === 'knife' && o.vy === 0))
-      && o.x > t.x && o.x - t.x < 80);
+      && o.x > t.x && o.x - t.x < 120);
     if (near && t.onGround) { t.vy = TURKEY.jumpVelocity; t.onGround = false; }
     const result = world.update(1 / 60, fake, events);
     if (result === 'caught' || result === 'escaped') return result;
@@ -151,9 +159,9 @@ function update(dt) {
 function render() {
   const snap = world.snapshot();
   if (state === 'title') {
-    buttons = drawTitle(ctx, snap, input.pointer);
+    buttons = drawTitle(ctx, snap, input.pointer, bestScore);
   } else if (state === 'caught' || state === 'escaped') {
-    buttons = drawEnd(ctx, snap, input.pointer, state, finalScore);
+    buttons = drawEnd(ctx, snap, input.pointer, state, finalScore, isNewBest);
   } else {
     drawWorld(ctx, snap);
     if (stageBannerSeconds > 0) {
