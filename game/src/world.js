@@ -1,0 +1,273 @@
+// The world: the turkey, the farmer, the hazards and the pickups, and the
+// rules that move them. Rendering lives in render.js; this file only
+// decides where everything is and what happens when things collide.
+
+import { FARMER, SCORE, STAGES, TURKEY, VIEW } from './config.js';
+import { makeRandom } from './random.js';
+
+export function createWorld(seed) {
+  const random = makeRandom(seed);
+  let stageIndex = 0;
+  let distance = 0; // metres run inside the current stage
+  let totalDistance = 0; // metres run across all stages
+  let score = 0;
+  let lives = TURKEY.maxLives;
+  let gap = FARMER.startGap; // pixels between Bram and Giblet
+  let boostSeconds = 0;
+  let hideSeconds = 0;
+  let stumbleSeconds = 0;
+  let invincibleSeconds = 0;
+  let farmerState = 'chase'; // chase | search | sprint
+  let farmerStateSeconds = 0;
+  let alarmPlayed = false;
+  let nextHazardAt = 260;
+  let spawned = [];
+  let floaters = []; // {x, y, text, seconds}
+  let groundOffset = 0;
+  let elapsed = 0;
+
+  const turkey = {
+    x: TURKEY.x, y: VIEW.groundY - TURKEY.height,
+    vx: 0, vy: 0, width: TURKEY.width, height: TURKEY.height,
+    onGround: true, facing: 1, runPhase: 0, hiding: false,
+  };
+  const farmer = {
+    x: TURKEY.x - gap, y: VIEW.groundY - FARMER.height,
+    width: FARMER.width, height: FARMER.height, runPhase: 0, facing: 1,
+  };
+
+  function stage() { return STAGES[stageIndex]; }
+
+  function spawnHazard(kind, x) {
+    const base = { kind, x, passed: false, wobble: random.range(0, Math.PI * 2) };
+    if (kind === 'fence') Object.assign(base, { width: 26, height: 54, y: VIEW.groundY - 54 });
+    if (kind === 'hay') Object.assign(base, { width: 74, height: 48, y: VIEW.groundY - 48 });
+    if (kind === 'puddle') Object.assign(base, { width: 96, height: 12, y: VIEW.groundY - 12 });
+    if (kind === 'pumpkin') Object.assign(base, { width: 44, height: 44, y: VIEW.groundY - 44, roll: 0 });
+    if (kind === 'knife') Object.assign(base, { width: 16, height: 64, y: -70, vy: random.range(320, 430), spin: random.range(-3, 3), angle: 0 });
+    if (kind === 'oven') Object.assign(base, { width: 110, height: 92, y: VIEW.groundY - 92, heat: 0 });
+    spawned.push(base);
+  }
+
+  function spawnPickup(kind, x) {
+    const y = kind === 'feather'
+      ? VIEW.groundY - 150
+      : random.chance(0.5) ? VIEW.groundY - 52 : VIEW.groundY - 130;
+    spawned.push({ kind, x, y, width: 30, height: 30, bob: random.range(0, Math.PI * 2), passed: false });
+  }
+
+  function planAhead() {
+    // Keep the road ahead populated until well past the screen edge.
+    const ahead = VIEW.width + 500;
+    while (nextHazardAt < distance * 14 + ahead) {
+      const at = nextHazardAt;
+      const roll = random.next();
+      const st = stage();
+      if (st.theme === 'kitchen' && roll < 0.3) {
+        spawnHazard('oven', at);
+      } else if (roll < 0.42) {
+        spawnHazard('fence', at);
+      } else if (roll < 0.6) {
+        spawnHazard('hay', at);
+      } else if (roll < 0.74) {
+        spawnHazard('puddle', at);
+      } else if (roll < 0.88) {
+        spawnHazard('pumpkin', at);
+      } else {
+        spawnPickup(random.chance(0.12) ? 'feather' : random.chance(0.2) ? 'chilli' : 'corn', at);
+      }
+      if (st.knifeChance && random.chance(st.knifeChance)) {
+        spawnHazard('knife', at + random.range(40, 160));
+      }
+      if (random.chance(0.45)) spawnPickup('corn', at + random.range(90, 200));
+      nextHazardAt += random.range(st.hazardEvery[0], st.hazardEvery[1]);
+    }
+  }
+
+  function addFloater(x, y, text) {
+    floaters.push({ x, y, text, seconds: 1.1 });
+  }
+
+  function overlaps(a, b) {
+    return a.x < b.x + b.width && a.x + a.width > b.x
+      && a.y < b.y + b.height && a.y + a.height > b.y;
+  }
+
+  function stumble(reason) {
+    if (invincibleSeconds > 0 || turkey.hiding) return;
+    lives -= 1;
+    score = Math.max(0, score + SCORE.stumble);
+    stumbleSeconds = 0.9;
+    invincibleSeconds = 1.6;
+    gap = Math.max(FARMER.catchGap + 60, gap - 90);
+    addFloater(turkey.x, turkey.y - 20, reason);
+    if (farmerState !== 'sprint') { farmerState = 'sprint'; farmerStateSeconds = 0; }
+  }
+
+  function update(dt, input, events) {
+    elapsed += dt;
+    const st = stage();
+    const speed = boostSeconds > 0 ? TURKEY.boostSpeed : TURKEY.runSpeed;
+    const slowing = turkey.hiding || stumbleSeconds > 0;
+
+    // --- Turkey movement -------------------------------------------------
+    let move = 0;
+    if (input.left) move -= 1;
+    if (input.right) move += 1;
+    turkey.vx = move * 130;
+    // Giblet stays left of centre: the farm scrolls past him, and the
+    // arrow keys only nudge him a little to dodge.
+    turkey.x = Math.max(120, Math.min(320, turkey.x + turkey.vx * dt));
+    if (input.jumpPressed() && turkey.onGround && !turkey.hiding) {
+      turkey.vy = TURKEY.jumpVelocity;
+      turkey.onGround = false;
+      events.onJump();
+    }
+    turkey.vy += TURKEY.gravity * dt;
+    turkey.y += turkey.vy * dt;
+    if (turkey.y >= VIEW.groundY - turkey.height) {
+      turkey.y = VIEW.groundY - turkey.height;
+      turkey.vy = 0;
+      turkey.onGround = true;
+    }
+    turkey.runPhase += dt * (slowing ? 4 : 11);
+    if (move !== 0) turkey.facing = move;
+
+    // Hide in a haystack: hold Down beside hay and Bram loses the trail.
+    const nearHay = spawned.some((o) => o.kind === 'hay'
+      && Math.abs(o.x - turkey.x) < 70 && turkey.onGround);
+    turkey.hiding = Boolean(input.down && nearHay && turkey.onGround);
+    if (turkey.hiding) {
+      hideSeconds += dt;
+      if (hideSeconds > TURKEY.hideSeconds && farmerState !== 'search') {
+        farmerState = 'search';
+        farmerStateSeconds = 0;
+        events.onHidden();
+      }
+    } else {
+      hideSeconds = 0;
+    }
+
+    // --- Distance, score and the road ------------------------------------
+    const runRate = slowing ? speed * 0.35 : speed;
+    const metres = (runRate * dt) / 14;
+    distance += metres;
+    totalDistance += metres;
+    score += metres * SCORE.metre;
+    groundOffset += runRate * dt;
+    if (boostSeconds > 0) boostSeconds -= dt;
+    if (stumbleSeconds > 0) stumbleSeconds -= dt;
+    if (invincibleSeconds > 0) invincibleSeconds -= dt;
+
+    // --- Farmer Bram ------------------------------------------------------
+    farmerStateSeconds += dt;
+    if (farmerState === 'search' && farmerStateSeconds > 2.2) {
+      farmerState = 'chase';
+      farmerStateSeconds = 0;
+      gap = Math.min(FARMER.startGap, gap + 170);
+      events.onSearchEnd();
+    }
+    if (farmerState === 'sprint' && farmerStateSeconds > 1.4) {
+      farmerState = 'chase';
+      farmerStateSeconds = 0;
+    }
+    const farmerSpeed = farmerState === 'search'
+      ? FARMER.searchSpeed
+      : farmerState === 'sprint' ? FARMER.sprintSpeed : FARMER.baseSpeed;
+    // Bram gains when Giblet dawdles, loses ground when Giblet runs clean:
+    // the gap grows with (turkey speed - farmer speed), and stumbling or
+    // hiding shrinks it faster still.
+    const drift = slowing ? 46 : -9;
+    gap = Math.max(FARMER.catchGap, Math.min(560, gap + (runRate - farmerSpeed - drift) * dt * 0.55));
+    farmer.x = turkey.x - gap - FARMER.width + 40;
+    farmer.y = VIEW.groundY - FARMER.height;
+    farmer.runPhase += dt * (farmerState === 'search' ? 2 : 9);
+    if (gap < 150 && !alarmPlayed) { alarmPlayed = true; events.onAlarm(); }
+    if (gap > 260) alarmPlayed = false;
+
+    // --- Hazards and pickups ----------------------------------------------
+    planAhead();
+    const scroll = runRate * dt;
+    for (const o of spawned) {
+      o.x -= scroll;
+      if (o.kind === 'pumpkin') o.roll += scroll / 22;
+      if (o.kind === 'knife') {
+        o.y += o.vy * dt;
+        o.angle += o.spin * dt;
+        if (o.y > VIEW.groundY - o.height) { o.y = VIEW.groundY - o.height; o.vy = 0; }
+      }
+      if (o.kind === 'oven') o.heat += dt;
+    }
+    spawned = spawned.filter((o) => o.x > -260);
+
+    for (const o of spawned) {
+      if (o.passed) continue;
+      const box = { x: o.x, y: o.y, width: o.width, height: o.height };
+      if (o.kind === 'corn' || o.kind === 'feather' || o.kind === 'chilli') {
+        if (overlaps(turkey, box)) {
+          o.passed = true;
+          if (o.kind === 'corn') { score += SCORE.corn; addFloater(o.x, o.y - 10, '+100'); events.onPickup(); }
+          if (o.kind === 'feather') { lives = Math.min(TURKEY.maxLives, lives + 1); score += SCORE.feather; addFloater(o.x, o.y - 10, '+1 LIFE'); events.onFeather(); }
+          if (o.kind === 'chilli') { boostSeconds = 3; score += SCORE.chilli; addFloater(o.x, o.y - 10, 'ZOOM!'); events.onPickup(); }
+        }
+        continue;
+      }
+      if (o.kind === 'puddle') {
+        if (overlaps(turkey, box) && turkey.onGround) {
+          // A puddle does not hurt, it just slows the escape down.
+          distance -= metres * 0.6;
+        }
+        continue;
+      }
+      if (o.kind === 'oven') {
+        const hot = { x: o.x + 8, y: o.y - 26, width: o.width - 16, height: 30 };
+        if (overlaps(turkey, hot) && turkey.onGround) stumble('TOO HOT!');
+        continue;
+      }
+      // Solid obstacles: jumping clean over them is the safe line. The
+      // hitbox is a little smaller than the drawing, so a graze is a
+      // graze, not a stumble.
+      const body = { x: turkey.x + 8, y: turkey.y + 6, width: turkey.width - 16, height: turkey.height - 6 };
+      const feetClear = body.y + body.height < o.y + 12;
+      if (!feetClear && overlaps(body, box)) {
+        if (o.kind === 'hay' && turkey.hiding) continue;
+        o.passed = true;
+        stumble(o.kind === 'knife' ? 'OUCH! KNIFE!' : 'STUMBLE!');
+        events.onStumble();
+      }
+    }
+    spawned = spawned.filter((o) => !(o.passed && (o.kind === 'corn' || o.kind === 'feather' || o.kind === 'chilli')));
+
+    for (const f of floaters) { f.y -= 34 * dt; f.seconds -= dt; }
+    floaters = floaters.filter((f) => f.seconds > 0);
+
+    // --- Stage clear / caught ----------------------------------------------
+    if (distance >= st.length) {
+      score += SCORE.stageClear;
+      if (stageIndex >= STAGES.length - 1) return 'escaped';
+      stageIndex += 1;
+      distance = 0;
+      nextHazardAt = 320;
+      spawned = [];
+      gap = Math.min(560, gap + 120);
+      events.onStage(stage());
+      return 'stage';
+    }
+    if (gap <= FARMER.catchGap + 2 || lives <= 0) return 'caught';
+    return 'playing';
+  }
+
+  function snapshot() {
+    return {
+      stage: stage(), stageIndex, distance, totalDistance, score: Math.floor(score),
+      lives, gap, turkey, farmer, spawned, floaters, groundOffset,
+      boostSeconds, stumbleSeconds, invincibleSeconds, farmerState, elapsed,
+    };
+  }
+
+  return {
+    update, snapshot, stage, turkey, farmer,
+    // Test hook the screenshot setups use to frame the chase.
+    setGap(v) { gap = v; },
+  };
+}
