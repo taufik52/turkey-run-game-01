@@ -21,6 +21,9 @@ export function createWorld(seed) {
   let farmerStateSeconds = 0;
   let alarmPlayed = false;
   let nextHazardAt = 1000; // first hazard arrives ~2s in, not on Giblet's beak
+  // Knives are thrown on a distance timer (see trySpawnKnife), not by the
+  // hazard planner: the next throw is this many metres down the road.
+  let nextKnifeAt = 60;
   let spawned = [];
   let floaters = []; // {x, y, text, seconds}
   let dust = []; // {x, y, seconds, size}
@@ -40,25 +43,23 @@ export function createWorld(seed) {
 
   function stage() { return STAGES[stageIndex]; }
 
-  function spawnHazard(kind, x) {
+  function spawnHazard(kind, x, vyOverride) {
     const base = { kind, x, passed: false, wobble: random.range(0, Math.PI * 2) };
     if (kind === 'fence') Object.assign(base, { width: 26, height: 54, y: VIEW.groundY - 54 });
     if (kind === 'hay') Object.assign(base, { width: 74, height: 48, y: VIEW.groundY - 48 });
     if (kind === 'puddle') Object.assign(base, { width: 96, height: 12, y: VIEW.groundY - 12 });
     if (kind === 'pumpkin') Object.assign(base, { width: 44, height: 44, y: VIEW.groundY - 44, roll: 0 });
     if (kind === 'knife') {
-      Object.assign(base, { width: 16, height: 64, y: -70, vy: random.range(280, 360), spin: random.range(-3, 3), angle: 0 });
-      // Fairness: a falling knife never lands on the spot Giblet is
-      // committed to — if its landing zone would cover the turkey, nudge
-      // the drop sideways so the player can always sidestep it.
+      // A knife is thrown from just off the right edge of the screen so
+      // the player SEES it fall: it sticks in the ground about 1.4s later
+      // at landX, still well ahead of Giblet. (Round 2 spawned knives
+      // thousands of px off-screen, so the fall and the red landing
+      // marker were never visible at all — and the old "nudge the drop
+      // away from Giblet" compared that far-off landing spot with his
+      // screen position, so it could never fire either. Both are gone:
+      // fairness now comes from trySpawnKnife's clearance check below.)
+      Object.assign(base, { width: 16, height: 64, y: -70, vy: vyOverride ?? random.range(280, 360), spin: random.range(-3, 3), angle: 0 });
       const fallSeconds = (VIEW.groundY - base.height - base.y) / base.vy;
-      const landX = base.x - TURKEY.runSpeed * fallSeconds;
-      const centre = turkey.x + turkey.width / 2;
-      const clearance = 130;
-      if (Math.abs(landX - centre) < clearance) {
-        const push = (clearance - Math.abs(landX - centre) + 30) * (landX >= centre ? 1 : -1);
-        base.x += push;
-      }
       base.landX = base.x - TURKEY.runSpeed * fallSeconds;
     }
     if (kind === 'oven') Object.assign(base, { width: 110, height: 92, y: VIEW.groundY - 92, heat: 0 });
@@ -92,12 +93,40 @@ export function createWorld(seed) {
       } else {
         spawnPickup(random.chance(0.12) ? 'feather' : random.chance(0.2) ? 'chilli' : 'corn', at);
       }
-      if (st.knifeChance && random.chance(st.knifeChance)) {
-        spawnHazard('knife', at + random.range(40, 160));
-      }
       if (random.chance(0.45)) spawnPickup('corn', at + random.range(90, 200));
       nextHazardAt += random.range(st.hazardEvery[0], st.hazardEvery[1]);
     }
+  }
+
+  // Throw one knife — but only when the ground where it will stick is
+  // clear. The old planner spawned each knife 40-160px behind a fence or
+  // oven, and the fall ate 337-435px of that gap, so the stuck blade
+  // arrived 0-263px after the previous hazard: Giblet jumped the fence
+  // and landed exactly on the blade. That was EVERY stumble in the sims
+  // (seeds 3, 6, 7, 9, 10 — always a just-passed fence/hay/oven at
+  // x~220 plus a stuck knife at x~320-360). A jump covers 252px of road
+  // (332px while boosted), so a blade closer than ~230px behind the
+  // hazard ahead of it — or ahead of the one behind it — is a trap the
+  // player cannot escape. 380px of clear road on both sides leaves a
+  // real margin at every speed; if the road is busy the throw waits.
+  // The check compares positions at the SAME moment: a hazard and the
+  // knife scroll together, so their separation never changes — a hazard
+  // within 380px of the knife's throw point (x=1020) will be within
+  // 380px of the blade wherever it lands. (First version of this check
+  // compared the hazard's position now with the blade's landing spot
+  // later and missed by the 370px the road scrolls during the fall —
+  // the sims caught it: Giblet jumped the blade and clipped the fence
+  // arriving 113px behind it.)
+  function trySpawnKnife() {
+    const vy = random.range(280, 360);
+    const throwX = 1020;
+    const clear = 380;
+    const blocked = spawned.some((o) => (o.kind === 'fence' || o.kind === 'hay'
+        || o.kind === 'pumpkin' || o.kind === 'oven' || o.kind === 'knife')
+      && o.x > turkey.x && Math.abs(o.x - throwX) < clear);
+    if (blocked) return false;
+    spawnHazard('knife', throwX, vy);
+    return true;
   }
 
   function addFloater(x, y, text) {
@@ -216,6 +245,13 @@ export function createWorld(seed) {
 
     // --- Hazards and pickups ----------------------------------------------
     planAhead();
+    if (st.knifeEvery && distance >= nextKnifeAt) {
+      if (trySpawnKnife()) {
+        nextKnifeAt = distance + random.range(st.knifeEvery[0], st.knifeEvery[1]);
+      } else {
+        nextKnifeAt = distance + 25; // road busy — try again shortly
+      }
+    }
     const scroll = runRate * dt;
     for (const o of spawned) {
       o.x -= scroll;
@@ -224,18 +260,11 @@ export function createWorld(seed) {
         o.y += o.vy * dt;
         o.angle += o.spin * dt;
         if (o.vy > 0) {
-          // Where this knife will hit the ground, for the warning marker.
-          // Kept clear of Giblet every frame: he runs right after the
-          // throw, so a spawn-time nudge alone is not enough — the drop
-          // drifts sideways until its landing zone stays clear of him.
-          const clearance = 130;
-          const centre = turkey.x + turkey.width / 2;
+          // Where this knife will hit the ground, for the warning marker:
+          // its canvas-x when it lands, tracked live as the road scrolls
+          // (the marker is only meaningful now that knives are thrown
+          // from just off-screen, so the fall is actually visible).
           o.landX = o.x - runRate * ((VIEW.groundY - o.height - o.y) / o.vy);
-          if (Math.abs(o.landX - centre) < clearance) {
-            const need = (clearance - Math.abs(o.landX - centre) + 10) * (o.landX >= centre ? 1 : -1);
-            o.x += need * 0.25;
-            o.landX = o.x - runRate * ((VIEW.groundY - o.height - o.y) / o.vy);
-          }
         }
         if (o.y > VIEW.groundY - o.height) {
           o.y = VIEW.groundY - o.height;
@@ -320,6 +349,7 @@ export function createWorld(seed) {
       // right edge, never on top of Giblet (the old value spawned one
       // at his exact x the moment a stage changed).
       nextHazardAt = 1100;
+      nextKnifeAt = 60;
       spawned = [];
       gap = Math.min(560, gap + 120);
       events.onStage(stage());

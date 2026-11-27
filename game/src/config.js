@@ -37,7 +37,6 @@ export const STAGES = [
     length: 420,
     theme: 'farmyard',
     hazardEvery: [340, 440],
-    knifeChance: 0,
     text: 'Dawn on the farm. Bram is already up — run, Giblet, run!',
   },
   {
@@ -46,7 +45,9 @@ export const STAGES = [
     length: 520,
     theme: 'barn',
     hazardEvery: [330, 430],
-    knifeChance: 0.15,
+    // Metres between thrown knives: a knife is only thrown when the
+    // ground where it will stick is clear (see trySpawnKnife).
+    knifeEvery: [100, 160],
     text: 'Through the barn! Watch the knives — and the hay is good cover.',
   },
   {
@@ -55,7 +56,7 @@ export const STAGES = [
     length: 620,
     theme: 'kitchen',
     hazardEvery: [320, 420],
-    knifeChance: 0.26,
+    knifeEvery: [80, 130],
     text: 'The kitchen! Dodge the oven and the carving knives — freedom is past the back door!',
   },
 ];

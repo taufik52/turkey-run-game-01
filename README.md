@@ -6,9 +6,17 @@
 
 Giblet's Great Escape: a turkey runs the farmyard, sneaks through the barn, and survives the kitchen to slip out the back door before Farmer Bram catches him. A complete 2D canvas escape game with a title screen, three stages, a HUD of score, distance and lives, and caught / escaped end screens with restart.
 
-## Round 2 — what got better
+## Round 3 — what got better
 
-- **Fair knives:** falling knives fall slower, spawn less often, and never land on the spot Giblet is committed to — a pulsing red target marks exactly where each knife will land, so every hit is dodgeable. A knife in the air cannot catch a jumping turkey; only the landing, or the stuck blade, hurts, and the stuck blade's hitbox is its buried half.
+- **Knives you can actually see — and survive:** knives are now thrown from just off the right edge, so you watch each one fall with a pulsing red target marking exactly where it will stick. A knife is only thrown when the ground there is clear of other hazards for 380px on both sides, so a stuck blade never lands on the heels of a fence you are already jumping — the trap that caused every lost life in testing is gone.
+- **Fair knives:** falling knives fall slower, spawn less often, and never land on the spot Giblet is committed to. A knife in the air cannot catch a jumping turkey; only the landing, or the stuck blade, hurts, and the stuck blade's hitbox is its buried half.
+- **No more ambush at the stage door:** hazards used to spawn on top of Giblet the moment a stage changed; the road ahead is now always clear for a breath after each stage banner.
+- **Room to jump:** hazards are spaced wider and Giblet jumps higher, so a landing never drops him straight onto the next fence.
+- **Livelier run:** dust puffs at Giblet's feet, and the distant barn is a proper little barn on the horizon instead of a flat red wall.
+- **Best score:** your best run is saved on this browser and shown on the title screen; beating it earns a NEW BEST SCORE! banner.
+- **Cleaner feedback:** a stumble sound plays only when a life is actually lost (no double sound while briefly invincible).
+
+## Round 2 — what got better
 - **No more ambush at the stage door:** hazards used to spawn on top of Giblet the moment a stage changed; the road ahead is now always clear for a breath after each stage banner.
 - **Room to jump:** hazards are spaced wider and Giblet jumps higher, so a landing never drops him straight onto the next fence.
 - **Livelier run:** dust puffs at Giblet's feet, and the distant barn is a proper little barn on the horizon instead of a flat red wall.
