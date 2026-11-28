@@ -56,7 +56,12 @@ export function createAudio() {
       return muted;
     },
     jump() { tone(280, 0.16, 'sine', 0.14, 0, 620); },
-    pickup() { tone(880, 0.09, 'sine', 0.12); tone(1320, 0.12, 'sine', 0.1, 0.08); },
+    pickup(mult = 1) {
+      // Higher combo, higher pitch: the base note climbs with the multiplier.
+      const base = 880 * (1 + 0.15 * (mult - 1));
+      tone(base, 0.09, 'sine', 0.12);
+      tone(base * 1.5, 0.12, 'sine', 0.1, 0.08);
+    },
     feather() { [660, 880, 1100, 1320].forEach((f, i) => tone(f, 0.12, 'triangle', 0.1, i * 0.07)); },
     stumble() { tone(180, 0.25, 'sawtooth', 0.16, 0, 90); },
     alarm() { tone(700, 0.12, 'square', 0.1); tone(700, 0.12, 'square', 0.1, 0.16); },

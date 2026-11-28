@@ -80,7 +80,7 @@ function fastForward(seconds) {
     }
     fake.left = dodgeLeft;
     fake.right = t.onGround && !dodgeLeft;
-    const near = snap.spawned.some((o) => ((o.kind === 'fence' || o.kind === 'hay' || o.kind === 'pumpkin' || o.kind === 'oven')
+    const near = snap.spawned.some((o) => ((o.kind === 'fence' || o.kind === 'hay' || o.kind === 'pumpkin' || o.kind === 'barrel' || o.kind === 'oven')
         || (o.kind === 'knife' && o.vy === 0))
       && o.x > t.x && o.x - t.x < 120);
     if (near && t.onGround) { t.vy = TURKEY.jumpVelocity; t.onGround = false; }
@@ -97,8 +97,9 @@ function applyShot() {
   } else if (shot === 'play') {
     startRun();
     // Fast-forward the run so the shot shows a busy mid-game frame:
-    // farmer close, a fence ahead, corn on the road, HUD alive.
-    fastForward(4);
+    // the barn, with a rolling barrel on the road and the HUD alive.
+    // (Round 4: 31s lands in the barn for seed 1, barrel in frame.)
+    fastForward(31);
     world.setGap(170);
   } else if (shot === 'caught') {
     startRun();
@@ -138,7 +139,7 @@ function update(dt) {
   if (input.pausePressed()) { state = 'paused'; return; }
   const events = {
     onJump: () => audio.jump(),
-    onPickup: () => audio.pickup(),
+    onPickup: (mult) => audio.pickup(mult),
     onFeather: () => audio.feather(),
     onStumble: () => audio.stumble(),
     onHidden: () => audio.gobble(),

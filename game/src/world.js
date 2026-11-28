@@ -25,6 +25,8 @@ export function createWorld(seed) {
   // hazard planner: the next throw is this many metres down the road.
   let nextKnifeAt = 60;
   let spawned = [];
+  let combo = 0; // consecutive pickups without a stumble
+  let comboTimer = 0; // seconds left before the combo resets
   let floaters = []; // {x, y, text, seconds}
   let dust = []; // {x, y, seconds, size}
   let dustTimer = 0;
@@ -43,12 +45,18 @@ export function createWorld(seed) {
 
   function stage() { return STAGES[stageIndex]; }
 
+  // Pickup combo: every 3 pickups within 4s of each other raises the
+  // pickup multiplier (x2 at 3, x3 at 6, x4 at 9+). A stumble or a
+  // lapsed timer resets it. Metre score is never multiplied.
+  function comboMult() { return Math.min(4, 1 + Math.floor(combo / 3)); }
+
   function spawnHazard(kind, x, vyOverride) {
     const base = { kind, x, passed: false, wobble: random.range(0, Math.PI * 2) };
     if (kind === 'fence') Object.assign(base, { width: 26, height: 54, y: VIEW.groundY - 54 });
     if (kind === 'hay') Object.assign(base, { width: 74, height: 48, y: VIEW.groundY - 48 });
     if (kind === 'puddle') Object.assign(base, { width: 96, height: 12, y: VIEW.groundY - 12 });
     if (kind === 'pumpkin') Object.assign(base, { width: 44, height: 44, y: VIEW.groundY - 44, roll: 0 });
+    if (kind === 'barrel') Object.assign(base, { width: 56, height: 56, y: VIEW.groundY - 56, roll: 0, vx: 30 });
     if (kind === 'knife') {
       // A knife is thrown from just off the right edge of the screen so
       // the player SEES it fall: it sticks in the ground about 1.4s later
@@ -82,6 +90,8 @@ export function createWorld(seed) {
       const st = stage();
       if (st.theme === 'kitchen' && roll < 0.3) {
         spawnHazard('oven', at);
+      } else if (st.theme === 'barn' && roll < 0.14) {
+        spawnHazard('barrel', at);
       } else if (roll < 0.42) {
         spawnHazard('fence', at);
       } else if (roll < 0.6) {
@@ -122,7 +132,7 @@ export function createWorld(seed) {
     const throwX = 1020;
     const clear = 380;
     const blocked = spawned.some((o) => (o.kind === 'fence' || o.kind === 'hay'
-        || o.kind === 'pumpkin' || o.kind === 'oven' || o.kind === 'knife')
+        || o.kind === 'pumpkin' || o.kind === 'barrel' || o.kind === 'oven' || o.kind === 'knife')
       && o.x > turkey.x && Math.abs(o.x - throwX) < clear);
     if (blocked) return false;
     spawnHazard('knife', throwX, vy);
@@ -141,6 +151,8 @@ export function createWorld(seed) {
   function stumble(reason) {
     if (invincibleSeconds > 0 || turkey.hiding) return false;
     lives -= 1;
+    combo = 0;
+    comboTimer = 0;
     score = Math.max(0, score + SCORE.stumble);
     stumbleSeconds = 0.9;
     invincibleSeconds = 1.6;
@@ -153,7 +165,7 @@ export function createWorld(seed) {
   function update(dt, input, events) {
     elapsed += dt;
     const st = stage();
-    const speed = boostSeconds > 0 ? TURKEY.boostSpeed : TURKEY.runSpeed;
+    const speed = (boostSeconds > 0 ? TURKEY.boostSpeed : TURKEY.runSpeed) * st.speed;
     const slowing = turkey.hiding || stumbleSeconds > 0;
 
     // --- Turkey movement -------------------------------------------------
@@ -216,6 +228,10 @@ export function createWorld(seed) {
     if (boostSeconds > 0) boostSeconds -= dt;
     if (stumbleSeconds > 0) stumbleSeconds -= dt;
     if (invincibleSeconds > 0) invincibleSeconds -= dt;
+    if (comboTimer > 0) {
+      comboTimer -= dt;
+      if (comboTimer <= 0) combo = 0;
+    }
 
     // --- Farmer Bram ------------------------------------------------------
     farmerStateSeconds += dt;
@@ -229,9 +245,9 @@ export function createWorld(seed) {
       farmerState = 'chase';
       farmerStateSeconds = 0;
     }
-    const farmerSpeed = farmerState === 'search'
+    const farmerSpeed = (farmerState === 'search'
       ? FARMER.searchSpeed
-      : farmerState === 'sprint' ? FARMER.sprintSpeed : FARMER.baseSpeed;
+      : farmerState === 'sprint' ? FARMER.sprintSpeed : FARMER.baseSpeed) * st.speed;
     // Bram gains when Giblet dawdles, loses ground when Giblet runs clean:
     // the gap grows with (turkey speed - farmer speed), and stumbling or
     // hiding shrinks it faster still.
@@ -255,7 +271,8 @@ export function createWorld(seed) {
     const scroll = runRate * dt;
     for (const o of spawned) {
       o.x -= scroll;
-      if (o.kind === 'pumpkin') o.roll += scroll / 22;
+      if (o.kind === 'pumpkin' || o.kind === 'barrel') o.roll += scroll / 22;
+      if (o.kind === 'barrel') o.x -= o.vx * dt;
       if (o.kind === 'knife') {
         o.y += o.vy * dt;
         o.angle += o.spin * dt;
@@ -298,9 +315,13 @@ export function createWorld(seed) {
       if (o.kind === 'corn' || o.kind === 'feather' || o.kind === 'chilli') {
         if (overlaps(turkey, box)) {
           o.passed = true;
-          if (o.kind === 'corn') { score += SCORE.corn; addFloater(o.x, o.y - 10, '+100'); events.onPickup(); }
-          if (o.kind === 'feather') { lives = Math.min(TURKEY.maxLives, lives + 1); score += SCORE.feather; addFloater(o.x, o.y - 10, '+1 LIFE'); events.onFeather(); }
-          if (o.kind === 'chilli') { boostSeconds = 3; score += SCORE.chilli; addFloater(o.x, o.y - 10, 'ZOOM!'); events.onPickup(); }
+          combo += 1;
+          comboTimer = 4;
+          const mult = comboMult();
+          const multTag = mult > 1 ? ` x${mult}` : '';
+          if (o.kind === 'corn') { score += SCORE.corn * mult; addFloater(o.x, o.y - 10, `+${SCORE.corn}${multTag}`); events.onPickup(mult); }
+          if (o.kind === 'feather') { lives = Math.min(TURKEY.maxLives, lives + 1); score += SCORE.feather * mult; addFloater(o.x, o.y - 10, `+1 LIFE${multTag}`); events.onFeather(); }
+          if (o.kind === 'chilli') { boostSeconds = 3; score += SCORE.chilli * mult; addFloater(o.x, o.y - 10, `ZOOM!${multTag}`); events.onPickup(mult); }
         }
         continue;
       }
@@ -364,6 +385,7 @@ export function createWorld(seed) {
       stage: stage(), stageIndex, distance, totalDistance, score: Math.floor(score),
       lives, gap, turkey, farmer, spawned, floaters, dust, groundOffset,
       boostSeconds, stumbleSeconds, invincibleSeconds, farmerState, elapsed,
+      combo, comboMult: comboMult(),
     };
   }
 

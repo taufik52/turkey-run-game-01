@@ -36,6 +36,7 @@ export const STAGES = [
     name: 'The Farmyard',
     length: 420,
     theme: 'farmyard',
+    speed: 1,
     hazardEvery: [340, 440],
     text: 'Dawn on the farm. Bram is already up — run, Giblet, run!',
   },
@@ -44,7 +45,8 @@ export const STAGES = [
     name: 'The Barn',
     length: 520,
     theme: 'barn',
-    hazardEvery: [330, 430],
+    speed: 1.04,
+    hazardEvery: [320, 420],
     // Metres between thrown knives: a knife is only thrown when the
     // ground where it will stick is clear (see trySpawnKnife).
     knifeEvery: [100, 160],
@@ -55,7 +57,8 @@ export const STAGES = [
     name: 'The Kitchen',
     length: 620,
     theme: 'kitchen',
-    hazardEvery: [320, 420],
+    speed: 1.09,
+    hazardEvery: [300, 400],
     knifeEvery: [80, 130],
     text: 'The kitchen! Dodge the oven and the carving knives — freedom is past the back door!',
   },

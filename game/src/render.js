@@ -299,6 +299,32 @@ function drawObstacle(ctx, o, snap) {
     ctx.fillStyle = '#3d7a2e';
     ctx.fillRect(-3, -26, 6, 10);
     ctx.restore();
+  } else if (o.kind === 'barrel') {
+    // A wooden barrel rolling at Giblet: staves, two dark hoops and
+    // rims, spinning as it rolls like the pumpkin.
+    ctx.save();
+    ctx.translate(o.x + o.width / 2, o.y + o.height / 2);
+    ctx.rotate(o.roll || 0);
+    ctx.fillStyle = '#a4713a';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 28, 26, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#6b4423';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(0, -12, 24, 8, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(0, 12, 24, 8, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#4a2c08';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 28, 26, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#7a5230';
+    ctx.fillRect(-28, -4, 56, 3);
+    ctx.restore();
   } else if (o.kind === 'knife') {
     // Warning marker on the ground where a falling knife will land.
     if (o.vy > 0 && o.landX != null) {
@@ -386,6 +412,14 @@ function drawHud(ctx, snap) {
   ctx.font = '16px sans-serif';
   ctx.fillText(`${snap.stage.name} — ${Math.floor(snap.distance)}m / ${snap.stage.length}m`, 26, 60);
 
+  // Pickup combo: gold badge under the score panel while it lasts.
+  if (snap.comboMult > 1) {
+    ctx.fillStyle = '#ffd23e';
+    ctx.font = 'bold 19px sans-serif';
+    ctx.fillText(`COMBO x${snap.comboMult}`, 26, 100);
+    ctx.fillStyle = PALETTE.uiCream;
+  }
+
   // Lives as hearts.
   for (let i = 0; i < 3; i += 1) {
     ctx.fillStyle = i < snap.lives ? '#ff5b4d' : 'rgba(255,255,255,0.25)';
@@ -432,12 +466,12 @@ function drawHud(ctx, snap) {
   if (snap.boostSeconds > 0) {
     ctx.fillStyle = '#ffd23e';
     ctx.font = 'bold 20px sans-serif';
-    ctx.fillText('ZOOM! 🌶', 24, 108);
+    ctx.fillText('ZOOM! 🌶', 24, 126);
   }
   if (snap.turkey.hiding) {
     ctx.fillStyle = PALETTE.uiCream;
     ctx.font = 'bold 18px sans-serif';
-    ctx.fillText('Shhh… hiding in the hay', 24, 108);
+    ctx.fillText('Shhh… hiding in the hay', 24, 126);
   }
 }
 
